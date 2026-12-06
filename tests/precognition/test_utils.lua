@@ -70,9 +70,12 @@ describe("utils", function()
             eq(4, utils.get_inline_virtual_indent(winid, 1))
         end)
 
-        it("measures a tab in leading text as the single cell it is drawn in", function()
+        it("measures a tab in leading text as the cells it is drawn in", function()
             add_extmark(0, { { "  ", "Comment" }, { "\t", "Comment" } })
-            eq(3, utils.get_inline_virtual_indent(winid, 1))
+            -- Inline virtual text draws a tab as a control character, not up to the next
+            -- tabstop. Neovim 0.13 draws it as ^I (two cells); earlier versions as one.
+            local tab_cells = vim.fn.has("nvim-0.13") == 1 and 2 or 1
+            eq(2 + tab_cells, utils.get_inline_virtual_indent(winid, 1))
         end)
 
         it("measures leading inline virtual text under virtualedit", function()
