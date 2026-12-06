@@ -20,3 +20,4 @@ jobs:
         with:
           level: Warning
           configpath: ".luarc.json"
+          luals-version: 3.19.2
