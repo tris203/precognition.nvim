@@ -19,6 +19,162 @@ describe("utils", function()
         eq("second", result)
     end)
 
+    describe("sanitise_nul", function()
+        local utils = require("precognition.utils")
+
+        it("keeps character length, byte length and display width", function()
+            local raw = "a\0b\0"
+            local line = utils.sanitise_nul(raw)
+            eq(#raw, #line)
+            eq(4, vim.fn.strcharlen(line))
+            -- a NUL is drawn as ^@, two cells
+            eq(1 + 2 + 1 + 2, vim.fn.strdisplaywidth(line))
+        end)
+
+        it("leaves lines without a NUL untouched", function()
+            eq("foo bar", utils.sanitise_nul("foo bar"))
+        end)
+
+        it("moves like a NUL next to any kind of character", function()
+            -- One character from each class the hints treat differently. The prepend
+            -- characters (U+0600, U+0604, U+06DD, U+070F) join a following non-ASCII
+            -- character into one grapheme cluster, which a NUL never does.
+            local neighbours = {
+                "a",
+                "_",
+                ".",
+                " ",
+                "\t",
+                "\u{00E9}",
+                "\u{00B7}",
+                "\u{2022}",
+                "\u{2068}",
+                "\u{FF20}",
+                "\u{4E00}",
+                "\u{3042}",
+                "\u{1F52D}",
+                "\u{0301}",
+                "\u{0600}",
+                "\u{0604}",
+                "\u{06DD}",
+                "\u{070F}",
+            }
+            local motions = require("precognition.motions").get_motions()
+            local keys = {
+                { key = "w", fn = motions.next_word_boundary, big = false },
+                { key = "W", fn = motions.next_word_boundary, big = true },
+                { key = "e", fn = motions.end_of_word, big = false },
+                { key = "E", fn = motions.end_of_word, big = true },
+                { key = "b", fn = motions.prev_word_boundary, big = false },
+                { key = "B", fn = motions.prev_word_boundary, big = true },
+            }
+
+            local buf = vim.api.nvim_create_buf(false, true)
+            local previous = vim.api.nvim_get_current_buf()
+            vim.api.nvim_set_current_buf(buf)
+
+            local mismatches = {}
+            for _, left in ipairs(neighbours) do
+                for _, right in ipairs(neighbours) do
+                    local raw = left .. "\0" .. right
+                    vim.api.nvim_buf_set_lines(buf, 0, -1, false, { raw })
+                    local line = utils.sanitise_nul(raw)
+                    for cursor = 1, vim.fn.strcharlen(line) do
+                        for _, motion in ipairs(keys) do
+                            vim.fn.setcursorcharpos(1, cursor)
+                            vim.cmd({ cmd = "normal", bang = true, args = { motion.key } })
+                            local real = vim.fn.getcursorcharpos(0)[3]
+                            local sim = motion.fn(line, cursor, vim.fn.strcharlen(line), motion.big)
+                            -- 0 means the sim found no destination: the cursor stayed put
+                            if sim ~= 0 and sim ~= real then
+                                table.insert(
+                                    mismatches,
+                                    ("%s from %d on U+%04X NUL U+%04X: real %d, sim %d"):format(
+                                        motion.key,
+                                        cursor,
+                                        vim.fn.char2nr(left),
+                                        vim.fn.char2nr(right),
+                                        real,
+                                        sim
+                                    )
+                                )
+                            end
+                        end
+                    end
+                end
+            end
+
+            vim.api.nvim_set_current_buf(previous)
+            vim.api.nvim_buf_delete(buf, { force = true })
+            -- The first few are enough to see the pattern
+            eq({}, vim.list_slice(mismatches, 1, 5))
+        end)
+
+        it("keeps f/t hints and ; and , repeat hints on the real characters of a NUL line", function()
+            local motions = require("precognition.motions").get_motions()
+            -- A real @ and a real fullwidth @ next to a NUL: the stand-in must not be
+            -- confused with either as a search target
+            local lines = { "a\0b@c", "a\u{FF20}b\0c\u{FF20}", "x\0y\0x\0y" }
+
+            local buf = vim.api.nvim_create_buf(false, true)
+            local previous = vim.api.nvim_get_current_buf()
+            vim.api.nvim_set_current_buf(buf)
+
+            local mismatches = {}
+            local function check(what, hint_col, real_col)
+                if hint_col ~= real_col then
+                    table.insert(mismatches, ("%s: hint %d, real %d"):format(what, hint_col, real_col))
+                end
+            end
+
+            for _, raw in ipairs(lines) do
+                vim.api.nvim_buf_set_lines(buf, 0, -1, false, { raw })
+                local line = utils.sanitise_nul(raw)
+                local line_len = vim.fn.strcharlen(line)
+
+                -- Every character the user could search for, whether or not it is offered as a hint
+                local typed, seen = {}, {}
+                for _, char in ipairs(vim.fn.split(line, "\\zs")) do
+                    if char ~= "\1" and not seen[char] then
+                        seen[char] = true
+                        table.insert(typed, char)
+                    end
+                end
+
+                for cursor = 1, line_len do
+                    for key, targeted in pairs(motions.targeted_motions) do
+                        for _, hint in ipairs(targeted(line, cursor, line_len)) do
+                            vim.fn.setcursorcharpos(1, cursor)
+                            vim.cmd({ cmd = "normal", bang = true, args = { key .. hint.label } })
+                            local where = ("%s%s from %d on %s"):format(key, hint.label, cursor, vim.inspect(raw))
+                            check(where, hint.col, vim.fn.getcursorcharpos(0)[3])
+                        end
+
+                        for _, char in ipairs(typed) do
+                            vim.fn.setcursorcharpos(1, cursor)
+                            vim.cmd({ cmd = "normal", bang = true, args = { key .. char } })
+                            local landed = vim.fn.getcursorcharpos(0)[3]
+                            local charsearch = vim.fn.getcharsearch()
+                            local where = ("%s%s from %d on %s"):format(key, char, cursor, vim.inspect(raw))
+                            local repeats =
+                                motions.repeat_targeted_motion_hints(line, landed, line_len, nil, charsearch)
+                            for _, repeat_hint in ipairs(repeats) do
+                                vim.fn.setcursorcharpos(1, landed)
+                                vim.cmd({ cmd = "normal", bang = true, args = { repeat_hint.label } })
+                                local repeated = vim.fn.getcursorcharpos(0)[3]
+                                check(where .. " then " .. repeat_hint.label, repeat_hint.col, repeated)
+                            end
+                        end
+                    end
+                end
+            end
+
+            vim.api.nvim_set_current_buf(previous)
+            vim.api.nvim_buf_delete(buf, { force = true })
+            eq({}, vim.list_slice(mismatches, 1, 5))
+        end)
+    end)
+
     describe("get_inline_virtual_indent", function()
         local utils = require("precognition.utils")
         local bufnr

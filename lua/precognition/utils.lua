@@ -1,5 +1,33 @@
 local M = {}
 
+---Replace NUL bytes with a stand-in character. Lua strings containing NUL are
+---converted to Blobs when passed to vim.fn functions, which then raise E976
+---("Using a Blob as a String").
+---
+---U+0001 stands in for a NUL in every way the hints depend on:
+--- - it is one character and one byte, so character and byte offsets are
+---   unchanged
+--- - it is two cells wide regardless of 'ambiwidth', matching how a NUL is
+---   drawn (^@), so padding and indent measurements line up
+--- - it has the same character class as a NUL in the buffer, so word motions
+---   stop in the same places
+--- - it is not a typeable target, so f/t hints for a real character never land
+---   on it
+--- - it is ASCII, so it never joins the grapheme cluster of a neighbouring
+---   character the way a non-ASCII stand-in can (U+0604 and the other prepend
+---   characters absorb the character that follows them); a NUL never does
+---@param line string
+---@return string
+function M.sanitise_nul(line)
+    -- This runs on every cursor move and almost no line has a NUL, so skip the
+    -- rewrite unless there is one. The pattern must be "%z": a literal "\0" in a
+    -- Lua 5.1 pattern ends the pattern early and matches the empty string.
+    if not line:find("\0", 1, true) then
+        return line
+    end
+    return (line:gsub("%z", "\1"))
+end
+
 ---@enum cc
 M.char_classes = {
     whitespace = 0,
@@ -133,7 +161,7 @@ function M.get_inline_virtual_indent(winid, line)
     local bufnr = vim.api.nvim_win_get_buf(winid)
     local cur_line = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)[1] or ""
     -- skipcc keeps composing characters with the character they are drawn on
-    local first_char = vim.fn.strcharpart(cur_line, 0, 1, true)
+    local first_char = vim.fn.strcharpart(M.sanitise_nul(cur_line), 0, 1, true)
     if first_char == "" then
         return 0
     end
