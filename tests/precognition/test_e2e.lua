@@ -476,21 +476,39 @@ describe("e2e tests", function()
         end)
     end)
 
-    it("renders hints on a line containing a NUL byte", function()
+    it("aligns hints on lines containing NUL bytes", function()
         child.lua_func(function()
             local eq = MiniTest.expect.equality
             require("precognition").setup({ targetedMotionHints = { enabled = false } })
-            -- Lua strings with NUL bytes reach vim.fn as Blobs, which used to raise E976
-            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo\0bar baz" })
-            vim.api.nvim_win_set_cursor(0, { 1, 0 })
-            vim.api.nvim_exec_autocmds("CursorMoved", { group = "precognition" })
-            local virt_line
-            for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) do
-                if mark[4].virt_lines then
-                    virt_line = mark[4].virt_lines[1]
+            -- Lua strings with NUL bytes reach vim.fn as Blobs, which used to raise E976.
+            -- A NUL is drawn as ^@ (two cells), so hints after it must shift by one cell.
+            local cases = {
+                { line = "foo\0bar baz", col = 0, hints = { w = "w", W = "W", E = "E" } },
+                { line = "\0abc def", col = 1, hints = { w = "w", e = "e", b = "b" } },
+            }
+            for _, case in ipairs(cases) do
+                vim.api.nvim_buf_set_lines(0, 0, -1, false, { case.line })
+                vim.api.nvim_win_set_cursor(0, { 1, case.col })
+                vim.api.nvim_exec_autocmds("CursorMoved", { group = "precognition" })
+
+                local virt_text
+                for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) do
+                    if mark[4].virt_lines then
+                        virt_text = ""
+                        for _, chunk in ipairs(mark[4].virt_lines[1]) do
+                            virt_text = virt_text .. chunk[1]
+                        end
+                    end
+                end
+                eq(type(virt_text), "string")
+
+                for label, keys in pairs(case.hints) do
+                    vim.api.nvim_win_set_cursor(0, { 1, case.col })
+                    vim.cmd("normal! " .. keys)
+                    -- hints sit on the first cell of their target; virtcol(".") gives the last
+                    eq({ label, vim.fn.virtcol(".", true)[1] }, { label, (virt_text:find(label, 1, true)) })
                 end
             end
-            eq(true, virt_line ~= nil)
         end)
     end)
 end)

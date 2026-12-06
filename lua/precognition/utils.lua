@@ -1,13 +1,22 @@
 local M = {}
 
----Replace NUL bytes with a single-byte placeholder. Lua strings containing NUL
----are converted to Blobs when passed to vim.fn functions, which then raise
----E976 ("Using a Blob as a String"). A NUL is one character in the buffer, so
----the replacement keeps character offsets intact.
+---Replace NUL bytes with a stand-in character. Lua strings containing NUL are
+---converted to Blobs when passed to vim.fn functions, which then raise E976
+---("Using a Blob as a String").
+---
+---U+FF20 (FULLWIDTH COMMERCIAL AT) stands in for a NUL in every way the hints
+---depend on:
+--- - it is one character, so character offsets are unchanged
+--- - it is two cells wide regardless of 'ambiwidth', matching how a NUL is
+---   drawn (^@), so padding and indent measurements line up
+--- - it has the same character class as a NUL in the buffer, so word motions
+---   stop in the same places
+--- - it is not a typeable target, so f/t hints for a real character never land
+---   on it
 ---@param line string
 ---@return string
 function M.sanitise_nul(line)
-    return (line:gsub("%z", "@"))
+    return (line:gsub("%z", "\u{FF20}"))
 end
 
 ---@enum cc
@@ -141,9 +150,15 @@ function M.get_inline_virtual_indent(winid, line)
         winid = vim.api.nvim_get_current_win()
     end
     local bufnr = vim.api.nvim_win_get_buf(winid)
-    local cur_line = M.sanitise_nul(vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)[1] or "")
+    local raw_line = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)[1] or ""
     -- skipcc keeps composing characters with the character they are drawn on
-    local first_char = vim.fn.strcharpart(cur_line, 0, 1, true)
+    local first_char = vim.fn.strcharpart(M.sanitise_nul(raw_line), 0, 1, true)
+    -- Byte length of the first character in the buffer: a NUL is one byte, but
+    -- its three-byte stand-in is what first_char holds
+    local first_char_len = #first_char
+    if raw_line:byte(1) == 0 then
+        first_char_len = first_char_len - 2
+    end
     if first_char == "" then
         return 0
     end
@@ -169,7 +184,7 @@ function M.get_inline_virtual_indent(winid, line)
     -- While virtual editing is active ('virtualedit') the first character's own
     -- columns leave the virtual text out, which looks the same as no indent, so
     -- measure up to the start of whatever follows it instead.
-    ok, virtcol = pcall(vim.fn.virtcol, { line, 1 + #first_char }, true, winid)
+    ok, virtcol = pcall(vim.fn.virtcol, { line, 1 + first_char_len }, true, winid)
     if not ok or type(virtcol) ~= "table" then
         return 0
     end
