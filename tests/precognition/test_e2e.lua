@@ -475,6 +475,24 @@ describe("e2e tests", function()
             eq(false, vim.tbl_isempty(hl))
         end)
     end)
+
+    it("renders hints on a line containing a NUL byte", function()
+        child.lua_func(function()
+            local eq = MiniTest.expect.equality
+            require("precognition").setup({ targetedMotionHints = { enabled = false } })
+            -- Lua strings with NUL bytes reach vim.fn as Blobs, which used to raise E976
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "foo\0bar baz" })
+            vim.api.nvim_win_set_cursor(0, { 1, 0 })
+            vim.api.nvim_exec_autocmds("CursorMoved", { group = "precognition" })
+            local virt_line
+            for _, mark in ipairs(vim.api.nvim_buf_get_extmarks(0, -1, 0, -1, { details = true })) do
+                if mark[4].virt_lines then
+                    virt_line = mark[4].virt_lines[1]
+                end
+            end
+            eq(true, virt_line ~= nil)
+        end)
+    end)
 end)
 
 describe("Gutter Priority", function()

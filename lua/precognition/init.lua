@@ -177,8 +177,9 @@ local function display_marks_impl()
     if cursorline < 1 or cursorline > vim.api.nvim_buf_line_count(bufnr) then
         return
     end
+    local buf_line = utils.sanitise_nul(vim.api.nvim_get_current_line())
     local cursorcol, cur_line, tab_width =
-        calculate_visual_cursorcol(vim.api.nvim_get_current_line(), vim.fn.charcol("."), vim.fn.indent(cursorline))
+        calculate_visual_cursorcol(buf_line, vim.fn.charcol("."), vim.fn.indent(cursorline))
     if renderer:extmark() and not dirty then
         return
     end
@@ -201,7 +202,7 @@ local function display_marks_impl()
             })
 
             for _, hint in ipairs(inlays_hints) do
-                local length, ws_offset = utils.calc_ws_offset(hint, tab_width, vim.api.nvim_get_current_line())
+                local length, ws_offset = utils.calc_ws_offset(hint, tab_width, buf_line)
                 table.insert(extra_padding, { start = ws_offset, length = length })
             end
         end

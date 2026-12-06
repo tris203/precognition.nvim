@@ -1,5 +1,15 @@
 local M = {}
 
+---Replace NUL bytes with a single-byte placeholder. Lua strings containing NUL
+---are converted to Blobs when passed to vim.fn functions, which then raise
+---E976 ("Using a Blob as a String"). A NUL is one character in the buffer, so
+---the replacement keeps character offsets intact.
+---@param line string
+---@return string
+function M.sanitise_nul(line)
+    return (line:gsub("%z", "@"))
+end
+
 ---@enum cc
 M.char_classes = {
     whitespace = 0,
@@ -131,7 +141,7 @@ function M.get_inline_virtual_indent(winid, line)
         winid = vim.api.nvim_get_current_win()
     end
     local bufnr = vim.api.nvim_win_get_buf(winid)
-    local cur_line = vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)[1] or ""
+    local cur_line = M.sanitise_nul(vim.api.nvim_buf_get_lines(bufnr, line - 1, line, false)[1] or "")
     -- skipcc keeps composing characters with the character they are drawn on
     local first_char = vim.fn.strcharpart(cur_line, 0, 1, true)
     if first_char == "" then
