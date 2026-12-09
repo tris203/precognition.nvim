@@ -14,13 +14,17 @@ end
 describe("sim targeted motions", function()
     ---@type string
     local ambiwidth
+    ---@type string
+    local iskeyword
 
     before_each(function()
         ambiwidth = vim.o.ambiwidth
+        iskeyword = vim.bo.iskeyword
     end)
 
     after_each(function()
         vim.o.ambiwidth = ambiwidth
+        vim.bo.iskeyword = iskeyword
     end)
 
     it("recomputes labels when 'ambiwidth' changes on the same line", function()
@@ -32,5 +36,12 @@ describe("sim targeted motions", function()
 
         vim.o.ambiwidth = "double"
         eq({ "b" }, labels(horizontal_motions.targeted_motions.f(line, 1, 3)))
+    end)
+
+    it("uses the buffer's 'iskeyword' for word motions", function()
+        eq(4, horizontal_motions.next_word_boundary("foo-bar baz", 1, 11, false))
+
+        vim.bo.iskeyword = iskeyword .. ",-"
+        eq(9, horizontal_motions.next_word_boundary("foo-bar baz", 1, 11, false))
     end)
 end)

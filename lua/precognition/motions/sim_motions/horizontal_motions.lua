@@ -7,6 +7,8 @@ local sim = require("precognition.motions.sim_motions.sim")
 local last_str
 ---@type integer?
 local last_cursorcol
+---@type string?
+local last_options
 ---@type Precognition.VirtLine?
 local last_result
 ---@type string?
@@ -15,6 +17,8 @@ local last_text_object_line
 local last_text_object_cursorcol
 ---@type string?
 local last_text_object_prefix
+---@type string?
+local last_text_object_options
 ---@type Precognition.TextObjectAnchor[]?
 local last_text_object_anchors
 ---@type Precognition.RangePreview[]?
@@ -47,6 +51,11 @@ end
 
 local function char_at(str, col)
     return vim.fn.strcharpart(str, col - 1, 1)
+end
+
+---@return string
+local function sim_options()
+    return vim.bo.iskeyword .. "\n" .. vim.bo.matchpairs
 end
 
 ---@param str string
@@ -137,9 +146,11 @@ end
 ---@param cursorcol integer
 ---@return Precognition.VirtLine
 local function check_cached(str, cursorcol)
-    if last_str ~= str or last_cursorcol ~= cursorcol or not last_result then
+    local options = sim_options()
+    if last_str ~= str or last_cursorcol ~= cursorcol or last_options ~= options or not last_result then
         last_str = str
         last_cursorcol = cursorcol
+        last_options = options
         last_result = sim.check(str, cursorcol)
     end
 
@@ -294,10 +305,12 @@ end
 ---@return Precognition.TextObjectAnchor[]
 ---@return Precognition.RangePreview[]
 function M.text_object_hints(prefix, line, cursorcol, line_len)
+    local options = sim_options()
     if
         last_text_object_line == line
         and last_text_object_cursorcol == cursorcol
         and last_text_object_prefix == prefix
+        and last_text_object_options == options
         and last_text_object_anchors
         and last_text_object_ranges
     then
@@ -348,6 +361,7 @@ function M.text_object_hints(prefix, line, cursorcol, line_len)
     last_text_object_line = line
     last_text_object_cursorcol = cursorcol
     last_text_object_prefix = prefix
+    last_text_object_options = options
     last_text_object_anchors = anchors
     last_text_object_ranges = ranges
 

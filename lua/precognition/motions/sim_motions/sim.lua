@@ -5,15 +5,15 @@ local sim_buf
 
 ---@return integer
 local function ensure_sim_buf()
-    if sim_buf and vim.api.nvim_buf_is_valid(sim_buf) and vim.api.nvim_buf_is_loaded(sim_buf) then
-        return sim_buf
+    if not (sim_buf and vim.api.nvim_buf_is_valid(sim_buf) and vim.api.nvim_buf_is_loaded(sim_buf)) then
+        sim_buf = vim.api.nvim_create_buf(false, true)
+        vim.bo[sim_buf].bufhidden = "hide"
+        vim.bo[sim_buf].buftype = "nofile"
+        vim.bo[sim_buf].swapfile = false
     end
 
-    sim_buf = vim.api.nvim_create_buf(false, true)
-    vim.bo[sim_buf].bufhidden = "hide"
-    vim.bo[sim_buf].buftype = "nofile"
-    vim.bo[sim_buf].swapfile = false
-    vim.bo[sim_buf].matchpairs = vim.o.matchpairs
+    vim.bo[sim_buf].iskeyword = vim.bo.iskeyword
+    vim.bo[sim_buf].matchpairs = vim.bo.matchpairs
 
     return sim_buf
 end
