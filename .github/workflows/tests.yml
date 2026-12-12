@@ -22,6 +22,10 @@ jobs:
       - name: checkout
         uses: actions/checkout@v5
 
+      - name: Install Windows test dependencies
+        if: runner.os == 'Windows'
+        run: choco install unzip make -y
+
       - uses: rhysd/action-setup-vim@v1
         with:
           neovim: true
