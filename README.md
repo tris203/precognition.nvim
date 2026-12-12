@@ -118,6 +118,9 @@ Any hints that could appear in the same place as others should have unique prior
 
 `precognition` can be controlled with the `Precognition` user command, as well as programmatically via the Lua API.
 
+With native multiple cursors (Neovim 0.13+), motion hints follow the primary cursor.
+Previews for pending commands such as `2`, `f`, and `di` pause until you clear the extra cursors.
+
 ### Toggling
 
 The hints can be toggled on and off with

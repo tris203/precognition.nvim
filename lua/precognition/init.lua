@@ -381,6 +381,14 @@ local function on_insert_enter(ev)
     clear_hints(ev.buf)
 end
 
+---@type integer?
+local multicursor_ns = vim.fn.has("nvim-0.13") == 1 and vim.api.nvim_create_namespace("nvim.multicursor") or nil
+
+---@return boolean
+local function has_multicursors()
+    return multicursor_ns ~= nil and #vim.api.nvim_buf_get_extmarks(0, multicursor_ns, 0, -1, { limit = 1 }) > 0
+end
+
 ---@param draw fun()
 local function cursor_moved_handler(draw)
     return function(ev)
@@ -398,7 +406,18 @@ local function cursor_moved_handler(draw)
         local buf = ev and ev.buf or vim.api.nvim_get_current_buf()
         renderer:clear_inline_hint_if_moved(buf, vim.api.nvim_win_get_cursor(0)[1])
         dirty = true
-        if ObservedCommandAdapter.is_visual_mode(mode) and not text_object_selection_finished then
+        if has_multicursors() then
+            -- :normal! during a mapping or macro can interrupt replay at the other cursors.
+            vim.schedule(function()
+                if not visible or vim.api.nvim_get_current_buf() ~= buf then
+                    return
+                end
+                local current_mode = vim.api.nvim_get_mode().mode
+                if current_mode == "n" or ObservedCommandAdapter.is_visual_mode(current_mode) then
+                    preserving_visual_selection(true, draw)
+                end
+            end)
+        elseif ObservedCommandAdapter.is_visual_mode(mode) and not text_object_selection_finished then
             preserving_visual_selection(true, draw)
         else
             draw()
@@ -483,6 +502,11 @@ local function on_key(key)
 
     local mode = vim.api.nvim_get_mode().mode
     if not ObservedCommandAdapter.is_supported_mode(mode) then
+        return
+    end
+
+    -- Simulating pending commands with :normal! can disrupt multicursor replay.
+    if has_multicursors() then
         return
     end
 
