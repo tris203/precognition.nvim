@@ -63,6 +63,30 @@ describe("e2e tests", function()
         ss(child.get_screenshot())
     end)
 
+    if vim.fn.has("nvim-0.13") == 1 then
+        it("preserves native multicursors when entering insert mode", function()
+            child.api.nvim_buf_set_lines(0, 0, -1, false, { "test_1", "test_2", "test_3" })
+            child.lua([[require("precognition").setup()]])
+            child.type_keys("Q", "j", "Q", "j", "i", "foo", "<Esc>")
+            eq({ "footest_1", "footest_2", "footest_3" }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+        end)
+
+        it("applies text object deletions at every native cursor", function()
+            child.api.nvim_buf_set_lines(0, 0, -1, false, { "one abc", "two def", "three ghi" })
+            child.lua([[require("precognition").setup()]])
+            child.type_keys("Q", "j", "Q", "j", "d", "i", "w")
+            eq({ " abc", " def", " ghi" }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+        end)
+
+        it("replays a motion followed by an edit at every native cursor", function()
+            child.api.nvim_buf_set_lines(0, 0, -1, false, { "one two", "three four", "five six" })
+            child.lua([[require("precognition").setup()]])
+            child.fn.setreg("a", "wdw")
+            child.type_keys("Q", "j", "Q", "j", "@a")
+            eq({ "one ", "three ", "five " }, child.api.nvim_buf_get_lines(0, 0, -1, false))
+        end)
+    end
+
     it("hides all hints in insert mode", function()
         child.lua_func(function()
             local precognition = require("precognition")
