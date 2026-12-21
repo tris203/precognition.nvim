@@ -236,6 +236,7 @@ local function display_marks_impl()
 
     if plan.kind == "text_object" then
         apply_gutter_hints({})
+        renderer:flush(bufnr)
         add_inlay_hint_padding()
         utils.add_multibyte_padding(cur_line, extra_padding, line_len)
 
@@ -255,6 +256,14 @@ local function display_marks_impl()
             plan.text_object_ranges,
             leading_pad
         )
+
+        if vim.wo.wrap then
+            local win_info = vim.fn.getwininfo(vim.fn.win_getid())
+            local textoff = win_info and win_info[1] and win_info[1].textoff or 0
+            local screenpos = vim.fn.screenpos(0, cursorline, vim.fn.col("."))
+            local display_col = vim.fn.virtcol(".", true)[1] + screenpos.curscol - screenpos.col
+            virt_line = VirtLine.fit_to_wrap(virt_line, display_col, vim.api.nvim_win_get_width(0) - textoff)
+        end
 
         if config.showBlankVirtLine or (virt_line and #virt_line > 0) then
             renderer:render_inline_hint_virt_line(bufnr, cursorline, virt_line)

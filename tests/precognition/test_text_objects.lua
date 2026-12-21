@@ -145,6 +145,73 @@ describe("text object hints", function()
         eq(min_width, vim.fn.strdisplaywidth(hints().text))
     end)
 
+    it("clips wrapped text object hints to the cursor's wrap row", function()
+        start_child()
+        child.lua_func(function()
+            vim.o.columns = 20
+            vim.wo.wrap = true
+            vim.wo.signcolumn = "no"
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "alpha beta gamma (delta epsilon)" })
+            vim.api.nvim_win_set_cursor(0, { 1, 24 })
+        end)
+
+        test_utils.observe_keys(child, "di")
+
+        eq("          w)", hints().text)
+    end)
+
+    it("clips wrapped text object hints after the gutter signs clear", function()
+        start_child()
+        child.lua_func(function()
+            vim.o.columns = 20
+            vim.wo.wrap = true
+            vim.wo.signcolumn = "auto"
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "x", "alpha beta gamma (delta epsilon)", "x" })
+            vim.api.nvim_win_set_cursor(0, { 2, 19 })
+            vim.api.nvim_exec_autocmds("CursorMoved", { group = "precognition" })
+            vim.cmd("redraw")
+        end)
+        local textoff = child.lua_func(function()
+            return vim.fn.getwininfo(vim.fn.win_getid())[1].textoff
+        end)
+        eq(2, textoff)
+
+        test_utils.observe_keys(child, "di")
+
+        eq("                 (  ", hints().text)
+    end)
+
+    it("clips wrapped text object hints to the cursor's wrap row after wide characters", function()
+        start_child()
+        child.lua_func(function()
+            vim.o.columns = 20
+            vim.wo.wrap = true
+            vim.wo.signcolumn = "no"
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { string.rep("界", 9) .. "(alpha beta gamma)" })
+            vim.api.nvim_win_set_cursor(0, { 1, 9 * 3 + 2 })
+        end)
+
+        test_utils.observe_keys(child, "di")
+
+        eq("   W            ", hints().text)
+    end)
+
+    it("clips wrapped text object hints to the cursor's wrap row after a tab", function()
+        start_child()
+        child.lua_func(function()
+            vim.o.columns = 20
+            vim.wo.wrap = true
+            vim.wo.signcolumn = "no"
+            vim.bo.tabstop = 8
+            vim.api.nvim_buf_set_lines(0, 0, -1, false, { "abcdefgh\tbeta (gamma delta)" })
+            vim.api.nvim_win_set_cursor(0, { 1, 15 })
+        end)
+
+        test_utils.observe_keys(child, "di")
+
+        eq(" (           )", hints().text)
+    end)
+
     it("uses operator-pending mode to complete a text object prefix", function()
         start_child()
         child.type_keys("d")
